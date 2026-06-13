@@ -1,0 +1,20 @@
+---
+storage_server_ip: "192.168.1.13"
+mng_server_ip: "192.168.1.11"
+
+zone_name: "Zone1"
+pod_name: "Pod1"
+cluster_name: "Cluster1"
+
+# Segmentation de votre sous-réseau 192.168.1.0/24
+pod_startip: "192.168.1.50"
+pod_endip: "192.168.1.100"
+
+guest_startip: "192.168.1.101"
+guest_endip: "192.168.1.150"
+
+public_startip: "192.168.1.35"  # Ajustez si vous préférez une autre plage public
+public_endip: "192.168.1.44"
+
+storage_startip: "192.168.1.151"
+storage_endip: "192.168.1.200"

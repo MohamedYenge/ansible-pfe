@@ -1,0 +1,244 @@
+---
+# ─── Zone ───────────────────────────────────────────────────────────────────
+
+- name: Vérifier si la zone {{ zone_name }} existe déjà
+  shell: cmk listZones | grep -c "{{ zone_name }}"
+  register: zone_exists
+  ignore_errors: yes
+
+- name: Créer la Zone {{ zone_name }} (Core/Basic)
+  shell: >
+    cmk createZone
+    name={{ zone_name }}
+    networktype=Basic
+    dns1=8.8.8.8
+    dns2=8.8.4.4
+    internaldns1={{ mng_server_ip }}
+  when: zone_exists.stdout == "0"
+
+- name: Extraire le Zone ID
+  shell: >
+    cmk listZones |
+    python3 -c "import sys,json;
+    data=json.load(sys.stdin);
+    zones=[z for z in data['zone'] if z['name']=='{{ zone_name }}'];
+    print(zones[0]['id'])"
+  register: zone_id
+
+# ─── Physical Network ───────────────────────────────────────────────────────
+
+- name: Vérifier si Physical Network existe
+  shell: cmk listPhysicalNetworks zoneid={{ zone_id.stdout }} | grep -c "name"
+  register: physnet_exists
+  ignore_errors: yes
+
+- name: Créer le Physical Network (cloudbr0)
+  shell: >
+    cmk createPhysicalNetwork
+    name=fss-physnet-ansible
+    zoneid={{ zone_id.stdout }}
+  when: physnet_exists.stdout == "0"
+
+- name: Extraire le Physical Network ID
+  shell: >
+    cmk listPhysicalNetworks zoneid={{ zone_id.stdout }} |
+    python3 -c "import sys,json;
+    data=json.load(sys.stdin);
+    print(data['physicalnetwork'][0]['id'])"
+  register: physnet_id
+
+- name: Ajouter Guest Traffic (cloudbr0)
+  shell: >
+    cmk addTrafficType
+    physicalnetworkid={{ physnet_id.stdout }}
+    traffictype=Guest
+    kvmnetworklabel=cloudbr0
+  ignore_errors: yes
+
+- name: Ajouter Management Traffic (cloudbr0)
+  shell: >
+    cmk addTrafficType
+    physicalnetworkid={{ physnet_id.stdout }}
+    traffictype=Management
+    kvmnetworklabel=cloudbr0
+  ignore_errors: yes
+
+- name: Ajouter Storage Traffic (cloudbr0)
+  shell: >
+    cmk addTrafficType
+    physicalnetworkid={{ physnet_id.stdout }}
+    traffictype=Storage
+    kvmnetworklabel=cloudbr0
+  ignore_errors: yes
+
+- name: Ajouter Public Traffic (cloudbr0)
+  shell: >
+    cmk addTrafficType
+    physicalnetworkid={{ physnet_id.stdout }}
+    traffictype=Public
+    kvmnetworklabel=cloudbr0
+  ignore_errors: yes
+
+- name: Activer le Physical Network
+  shell: >
+    cmk updatePhysicalNetwork
+    id={{ physnet_id.stdout }}
+    state=Enabled
+
+# ─── Pod ────────────────────────────────────────────────────────────────────
+
+- name: Vérifier si le Pod {{ pod_name }} existe déjà
+  shell: cmk listPods | grep -c "{{ pod_name }}"
+  register: pod_exists
+  ignore_errors: yes
+
+- name: Créer le Pod {{ pod_name }}
+  shell: >
+    cmk createPod
+    name={{ pod_name }}
+    zoneid={{ zone_id.stdout }}
+    gateway=192.168.1.1
+    netmask=255.255.255.0
+    startip={{ pod_startip }}
+    endip={{ pod_endip }}
+  when: pod_exists.stdout == "0"
+
+- name: Extraire le Pod ID
+  shell: >
+    cmk listPods |
+    python3 -c "import sys,json;
+    data=json.load(sys.stdin);
+    pods=[p for p in data['pod'] if p['name']=='{{ pod_name }}'];
+    print(pods[0]['id'])"
+  register: pod_id
+
+# ─── Guest IP Range ─────────────────────────────────────────────────────────
+
+- name: Ajouter plage Guest
+  shell: >
+    cmk createVlanIpRange
+    zoneid={{ zone_id.stdout }}
+    podid={{ pod_id.stdout }}
+    gateway=192.168.1.1
+    netmask=255.255.255.0
+    startip={{ guest_startip }}
+    endip={{ guest_endip }}
+    forVirtualNetwork=false
+  ignore_errors: yes
+
+# ─── Public IP Range ────────────────────────────────────────────────────────
+
+- name: Ajouter plage Public
+  shell: >
+    cmk createVlanIpRange
+    zoneid={{ zone_id.stdout }}
+    gateway=192.168.1.1
+    netmask=255.255.255.0
+    startip={{ public_startip }}
+    endip={{ public_endip }}
+    forVirtualNetwork=false
+  ignore_errors: yes
+
+# ─── Storage IP Range ───────────────────────────────────────────────────────
+
+- name: Ajouter plage Storage
+  shell: >
+    cmk createStorageNetworkIpRange
+    podid={{ pod_id.stdout }}
+    gateway=192.168.1.1
+    netmask=255.255.255.0
+    startip={{ storage_startip }}
+    endip={{ storage_endip }}
+  ignore_errors: yes
+
+# ─── Cluster ────────────────────────────────────────────────────────────────
+
+- name: Vérifier si le Cluster {{ cluster_name }} existe déjà
+  shell: cmk listClusters | grep -c "{{ cluster_name }}"
+  register: cluster_exists
+  ignore_errors: yes
+
+- name: Créer le Cluster {{ cluster_name }}
+  shell: >
+    cmk addCluster
+    clustername={{ cluster_name }}
+    clustertype=CloudManaged
+    hypervisor=KVM
+    zoneid={{ zone_id.stdout }}
+    podid={{ pod_id.stdout }}
+  when: cluster_exists.stdout == "0"
+
+- name: Extraire le Cluster ID
+  shell: >
+    cmk listClusters |
+    python3 -c "import sys,json;
+    data=json.load(sys.stdin);
+    clusters=[c for c in data['cluster'] if c['name']=='{{ cluster_name }}'];
+    print(clusters[0]['id'])"
+  register: cluster_id
+
+# ─── Hosts (Hyperviseurs KVM) ───────────────────────────────────────────────
+
+- name: Ajouter les hyperviseurs kvm1 et kvm2 au Cluster
+  shell: >
+    cmk addHost
+    zoneid={{ zone_id.stdout }}
+    podid={{ pod_id.stdout }}
+    clusterid={{ cluster_id.stdout }}
+    hypervisor=KVM
+    username=root
+    password=1234
+    url=http://{{ item }}
+  loop:
+    - "192.168.1.3"
+    - "192.168.1.4"
+  ignore_errors: yes
+
+# ─── Primary Storage ────────────────────────────────────────────────────────
+
+- name: Vérifier si Primary Storage existe
+  shell: cmk listStoragePools zoneid={{ zone_id.stdout }} | grep -c "name"
+  register: primary_exists
+  ignore_errors: yes
+
+- name: Ajouter le Primary Storage (primary2)
+  shell: >
+    cmk createStoragePool
+    name=Primary-{{ zone_name }}
+    zoneid={{ zone_id.stdout }}
+    podid={{ pod_id.stdout }}
+    clusterid={{ cluster_id.stdout }}
+    scope=CLUSTER
+    hypervisor=KVM
+    url=nfs://{{ storage_server_ip }}/export/primary2
+  when: primary_exists.stdout == "0"
+
+# ─── Secondary Storage ──────────────────────────────────────────────────────
+
+- name: Vérifier si Secondary Storage existe
+  shell: cmk listImageStores zoneid={{ zone_id.stdout }} | grep -c "name"
+  register: secondary_exists
+  ignore_errors: yes
+
+- name: Ajouter le Secondary Storage
+  shell: >
+    cmk addSecondaryStorage
+    zoneid={{ zone_id.stdout }}
+    url=nfs://{{ storage_server_ip }}/export/secondary
+  when: secondary_exists.stdout == "0"
+
+# ─── Activer la Zone ────────────────────────────────────────────────────────
+
+- name: Activer la Zone {{ zone_name }}
+  shell: >
+    cmk updateZone
+    id={{ zone_id.stdout }}
+    allocationstate=Enabled
+
+- name: Afficher résumé
+  shell: cmk listZones
+  register: zone_summary
+
+- name: Afficher
+  debug:
+    msg: "{{ zone_summary.stdout }}"

@@ -1,0 +1,51 @@
+---
+- name: Monitoring Infrastructure CloudStack
+  hosts: all
+  gather_facts: yes
+  tasks:
+
+    - name: Vérifier RAM disponible
+      shell: free -h
+      register: ram_info
+
+    - name: Afficher RAM
+      debug:
+        msg: "{{ inventory_hostname }} RAM: {{ ram_info.stdout_lines }}"
+
+    - name: Vérifier CPU
+      shell: top -bn1 | grep "Cpu(s)"
+      register: cpu_info
+
+    - name: Afficher CPU
+      debug:
+        msg: "{{ inventory_hostname }} CPU: {{ cpu_info.stdout }}"
+
+    - name: Vérifier disque
+      shell: df -h
+      register: disk_info
+
+    - name: Afficher disque
+      debug:
+        msg: "{{ inventory_hostname }} DISK: {{ disk_info.stdout_lines }}"
+
+    - name: Vérifier services critiques
+      shell: systemctl is-active {{ item }}
+      register: service_status
+      ignore_errors: yes
+      loop:
+        - firewalld
+        - chronyd
+        - sshd
+
+    - name: Afficher services
+      debug:
+        msg: "{{ inventory_hostname }} Service {{ item.item }}: {{ item.stdout }}"
+      loop: "{{ service_status.results }}"
+
+    - name: Vérifier NTP sync
+      shell: timedatectl status | grep "synchronized"
+      register: ntp_status
+
+    - name: Afficher NTP
+      debug:
+        msg: "{{ inventory_hostname }} NTP: {{ ntp_status.stdout }}"

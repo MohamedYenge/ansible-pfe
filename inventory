@@ -1,0 +1,23 @@
+# ──────────────────────────────────────────
+# Ansible Inventory
+# ──────────────────────────────────────────
+
+# ── Management ────────────────────────────
+[management]
+mng-server ansible_host=192.168.1.11 ansible_user=root
+
+# ── Hypervisors ───────────────────────────
+[hypervisors]
+kvm1 ansible_host=192.168.1.3 ansible_user=root
+kvm2 ansible_host=192.168.1.4 ansible_user=root
+
+# ── Storage ───────────────────────────────
+[storage]
+storage-server ansible_host=192.168.1.13 ansible_user=root
+
+# ── All Hosts ─────────────────────────────
+[all]
+192.168.1.11
+192.168.1.3
+192.168.1.4
+192.168.1.13

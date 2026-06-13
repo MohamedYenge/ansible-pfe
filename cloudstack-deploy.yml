@@ -1,0 +1,20 @@
+---
+- name: Configuration commune tous les serveurs
+  hosts: all
+  roles:
+    - common
+
+- name: Configurer Storage Server
+  hosts: storage
+  roles:
+    - nfs-storage
+
+- name: Configurer Hyperviseurs KVM
+  hosts: hypervisors
+  roles:
+    - kvm-host
+
+- name: Configurer Management Server
+  hosts: management
+  roles:
+    - cloudstack-manager

@@ -1,0 +1,43 @@
+---
+- name: Configurer SELinux permissive (runtime)
+  command: setenforce 0
+  ignore_errors: yes
+
+- name: Configurer SELinux permissive (permanent)
+  lineinfile:
+    path: /etc/selinux/config
+    regexp: '^SELINUX='
+    line: 'SELINUX=permissive'
+
+- name: Installer Chrony (NTP)
+  dnf:
+    name: chrony
+    state: present
+
+- name: Activer et démarrer Chrony
+  service:
+    name: chronyd
+    state: started
+    enabled: yes
+
+- name: Configurer timezone Africa/Tunis
+  timezone:
+    name: Africa/Tunis
+
+- name: Mettre RTC en UTC
+  command: timedatectl set-local-rtc 0
+
+- name: Installer nfs-utils (client NFS)
+  dnf:
+    name: nfs-utils
+    state: present
+
+- name: Ajouter repo CloudStack
+  copy:
+    dest: /etc/yum.repos.d/cloudstack.repo
+    content: |
+      [cloudstack]
+      name=cloudstack
+      baseurl=http://download.cloudstack.org/el/$releasever/4.22/
+      enabled=1
+      gpgcheck=0

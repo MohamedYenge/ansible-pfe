@@ -1,0 +1,48 @@
+---
+- name: Installer nfs-utils
+  dnf:
+    name: nfs-utils
+    state: present
+
+- name: Créer répertoires export
+  file:
+    path: "{{ item }}"
+    state: directory
+    mode: '0777'
+  loop:
+    - /export/primary
+    - /export/secondary
+
+- name: Configurer /etc/exports
+  copy:
+    dest: /etc/exports
+    content: |
+      /export  *(rw,async,no_root_squash,no_subtree_check)
+
+- name: Configurer idmapd.conf domain
+  lineinfile:
+    path: /etc/idmapd.conf
+    regexp: '^#?Domain'
+    line: 'Domain = local'
+
+- name: Arrêter et désactiver firewalld
+  service:
+    name: firewalld
+    state: stopped
+    enabled: no
+  ignore_errors: yes
+
+- name: Activer et démarrer rpcbind
+  service:
+    name: rpcbind
+    state: started
+    enabled: yes
+
+- name: Activer et démarrer nfs-server
+  service:
+    name: nfs-server
+    state: started
+    enabled: yes
+
+- name: Exporter les partages NFS
+  command: exportfs -a

@@ -1,0 +1,37 @@
+---
+- name: IMMEDIATE SHUTDOWN - All Infrastructure + Ansible Control Host
+  hosts: all
+  become: true
+  ignore_unreachable: true
+  gather_facts: false
+  any_errors_fatal: false
+  
+  tasks:
+    - name: Send immediate shutdown to ALL remote hosts
+      ansible.builtin.command:
+        cmd: shutdown -h now
+      async: 5
+      poll: 0
+      
+    - name: Wait 2 seconds for commands to send
+      ansible.builtin.pause:
+        seconds: 2
+      delegate_to: localhost
+      run_once: true
+      
+    - name: Display message before local shutdown
+      ansible.builtin.debug:
+        msg: "Shutdown commands sent to all remote hosts. Now shutting down Ansible control host..."
+      delegate_to: localhost
+      run_once: true
+
+# This runs on the Ansible control host AFTER the playbook finishes
+- name: Shut down Ansible control host
+  hosts: localhost
+  connection: local
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Immediate poweroff of Ansible controller
+      ansible.builtin.command:
+        cmd: shutdown -h now

@@ -1,0 +1,5 @@
+---
+- name: Déploiement et Configuration de la Zone CloudStack Basic
+  hosts: management
+  roles:
+    - cloudstack-zone

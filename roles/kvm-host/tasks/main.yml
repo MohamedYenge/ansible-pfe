@@ -1,0 +1,83 @@
+---
+- name: Installer epel-release
+  dnf:
+    name: epel-release
+    state: present
+
+- name: Installer CloudStack Agent
+  dnf:
+    name: cloudstack-agent
+    state: present
+
+# ─── Configuration réseau ───────────────────────────────────────────────────
+
+- name: Configurer interface physique (enp1s0)
+  copy:
+    dest: /etc/sysconfig/network-scripts/ifcfg-enp1s0
+    content: |
+      DEVICE=enp1s0
+      ONBOOT=yes
+      HOTPLUG=no
+      BOOTPROTO=none
+      TYPE=Ethernet
+      BRIDGE=cloudbr0
+
+- name: Configurer bridge cloudbr0
+  copy:
+    dest: /etc/sysconfig/network-scripts/ifcfg-cloudbr0
+    content: |
+      DEVICE=cloudbr0
+      TYPE=Bridge
+      ONBOOT=yes
+      BOOTPROTO=none
+      IPV6INIT=no
+      IPV6_AUTOCONF=no
+      DELAY=5
+      IPADDR={{ ansible_host }}
+      GATEWAY=192.168.1.1
+      NETMASK=255.255.255.0
+      STP=yes
+
+# ─── Configuration libvirt ──────────────────────────────────────────────────
+
+- name: Configurer libvirt (libvirtd.conf)
+  lineinfile:
+    path: /etc/libvirt/libvirtd.conf
+    regexp: "{{ item.regexp }}"
+    line: "{{ item.line }}"
+  loop:
+    - { regexp: '^#?listen_tls', line: 'listen_tls = 1' }
+    - { regexp: '^#?listen_tcp', line: 'listen_tcp = 0' }
+    - { regexp: '^#?tls_port',   line: 'tls_port = "16514"' }
+    - { regexp: '^#?tcp_port',   line: 'tcp_port = "16509"' }
+    - { regexp: '^#?auth_tcp',   line: 'auth_tcp = "none"' }
+    - { regexp: '^#?mdns_adv',   line: 'mdns_adv = 0' }
+
+- name: Masquer les sockets libvirt inutiles
+  command: >
+    systemctl mask libvirtd.socket libvirtd-ro.socket
+    libvirtd-admin.socket libvirtd-tls.socket libvirtd-tcp.socket
+
+- name: Redémarrer libvirtd
+  service:
+    name: libvirtd
+    state: restarted
+    enabled: yes
+
+- name: Arrêter et désactiver firewalld
+  service:
+    name: firewalld
+    state: stopped
+    enabled: no
+  ignore_errors: yes
+
+- name: Démarrer CloudStack Agent
+  service:
+    name: cloudstack-agent
+    state: started
+    enabled: yes
+
+- name: Redémarrer le service réseau
+  service:
+    name: NetworkManager
+    state: restarted

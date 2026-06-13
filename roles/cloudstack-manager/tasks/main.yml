@@ -1,0 +1,77 @@
+---
+- name: Installer MySQL server
+  dnf:
+    name: mysql-server
+    state: present
+
+- name: Ajouter config MySQL dans /etc/my.cnf
+  lineinfile:
+    path: /etc/my.cnf
+    line: "{{ item }}"
+  loop:
+    - "innodb_rollback_on_timeout=1"
+    - "innodb_lock_wait_timeout=600"
+    - "max_connections=350"
+    - "log_bin=mysql-bin"
+    - "binlog_format=ROW"
+
+- name: Activer et démarrer MySQL
+  service:
+    name: mysqld
+    state: started
+    enabled: yes
+
+- name: Installer CloudStack Management
+  dnf:
+    name: cloudstack-management
+    state: present
+
+- name: Installer nfs-utils
+  dnf:
+    name: nfs-utils
+    state: present
+
+- name: Créer le point de montage local pour le stockage secondaire
+  file:
+    path: /mnt/secondary
+    state: directory
+    mode: '0755'
+
+- name: Monter temporairement le volume NFS Secondary Storage
+  mount:
+    path: /mnt/secondary
+    src: "192.168.1.13:/export/secondary"
+    fstype: nfs
+    opts: defaults
+    state: mounted
+
+- name: Configurer la base de données CloudStack
+  command: >
+    cloudstack-setup-databases cloud:{{ mysql_cloud_password | default('cloud') }}@localhost 
+    --deploy-as=root:{{ mysql_root_password | default('') }}
+
+- name: Configurer le serveur de gestion CloudStack (Management Setup)
+  command: cloudstack-setup-management
+
+- name: Installer le Template System VM pour KVM (Téléchargement et Décompression)
+  command: >
+    /usr/share/cloudstack-common/scripts/storage/secondary/cloud-install-sys-tmplt 
+    -m /mnt/secondary 
+    -u http://download.cloudstack.org/systemvm/4.22/systemvmtemplate-4.22.0-x86_64-kvm.qcow2.bz2 
+    -h kvm -F
+  async: 1800
+  poll: 30
+  # Note : 'async' et 'poll' permettent à Ansible de ne pas expirer (timeout) pendant le téléchargement de la VM qui peut être long.
+
+- name: Arrêter et désactiver firewalld
+  service:
+    name: firewalld
+    state: stopped
+    enabled: no
+  ignore_errors: yes
+
+- name: S'assurer que le service CloudStack Management est démarré
+  service:
+    name: cloudstack-management
+    state: started
+    enabled: yes
